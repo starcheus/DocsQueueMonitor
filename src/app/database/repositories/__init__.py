@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -92,6 +92,22 @@ class SubscriptionRepository:
             .options(selectinload(Subscription.user)),
         )
         return list(result.scalars().all())
+
+    async def count_active_subscribers(self, location_id: int | None = None) -> int:
+        """Distinct reachable users with an active subscription (optionally for one location)."""
+        query = (
+            select(func.count(func.distinct(Subscription.user_id)))
+            .join(User, User.id == Subscription.user_id)
+            .where(
+                Subscription.is_active.is_(True),
+                User.is_active.is_(True),
+                User.is_blocked.is_(False),
+            )
+        )
+        if location_id is not None:
+            query = query.where(Subscription.location_id == location_id)
+        result = await self._session.execute(query)
+        return int(result.scalar_one())
 
     async def add(self, subscription: Subscription) -> Subscription:
         self._session.add(subscription)

@@ -79,7 +79,7 @@ async def test_subscribe_unknown_location(seeded_session: AsyncSession) -> None:
         language_code="en",
     )
     with pytest.raises(NotFoundError):
-        await service.subscribe(user_id=user.id, location_slug="toronto")
+        await service.subscribe(user_id=user.id, location_slug="atlantis")
 
 
 @pytest.mark.asyncio
@@ -103,3 +103,33 @@ async def test_ensure_user_preserves_language(seeded_session: AsyncSession) -> N
 
     updated = await service.set_language(telegram_id=4004, language_code="en")
     assert updated.language_code == "en"
+
+
+@pytest.mark.asyncio
+async def test_count_active_subscribers_skips_blocked_and_inactive(
+    seeded_session: AsyncSession,
+) -> None:
+    from app.database.repositories import LocationRepository, SubscriptionRepository
+
+    service = SubscriptionService(seeded_session)
+    users = []
+    for tg in (3001, 3002, 3003):
+        users.append(
+            await service.ensure_user(
+                telegram_id=tg, username=None, first_name="U", language_code="uk",
+            ),
+        )
+    await service.subscribe(user_id=users[0].id, location_slug="prague")
+    await service.subscribe(user_id=users[0].id, location_slug="berlin")
+    await service.subscribe(user_id=users[1].id, location_slug="prague")
+    await service.subscribe(user_id=users[2].id, location_slug="prague")
+    users[2].is_blocked = True
+    await seeded_session.flush()
+
+    prague = await LocationRepository(seeded_session).get_by_slug("prague")
+    berlin = await LocationRepository(seeded_session).get_by_slug("berlin")
+    assert prague is not None and berlin is not None
+    repo = SubscriptionRepository(seeded_session)
+    assert await repo.count_active_subscribers(prague.id) == 2
+    assert await repo.count_active_subscribers(berlin.id) == 1
+    assert await repo.count_active_subscribers() == 2

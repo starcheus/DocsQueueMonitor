@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import random
 from datetime import UTC, datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -12,11 +13,19 @@ from app.database.models import CheckEvent, Location
 from app.database.repositories import LocationRepository
 from app.domain.enums import LocationStatus
 from app.logging import get_logger
+from app.monitoring.alerts import AdminAlertGate
 from app.monitoring.checkers.registry import CheckerRegistry
 from app.monitoring.runtime import MonitoringRuntimeState
-from app.monitoring.state_machine import AvailabilityStateMachine
+from app.monitoring.state_machine import RATE_LIMIT_REASONS, AvailabilityStateMachine
 
 log = get_logger(__name__)
+
+
+def is_bot_wall(reason: str | None) -> bool:
+    """True when the check never reached the real queue page."""
+    if not reason:
+        return False
+    return reason == "unrecognized_page" or reason.startswith("http_4") or "captcha" in reason
 
 
 def should_check_location(
@@ -27,8 +36,11 @@ def should_check_location(
     now: datetime,
     unsubscribed_interval_seconds: int,
     rate_limit_backoff_seconds: int = 0,
+    blocked_until: datetime | None = None,
 ) -> bool:
     """Subscribed cities every cycle; others at most once per idle interval."""
+    if blocked_until is not None and now < blocked_until:
+        return False
     if last_checked_at is None:
         return True
     checked = (
@@ -69,6 +81,9 @@ class MonitoringService:
         self._on_admin_alert = on_admin_alert
         # cooldown tracking: location_id -> last notify timestamp
         self._last_notify_at: dict[int, datetime] = {}
+        self._alert_gate = AdminAlertGate()
+        # Per-location pause after a 429 on the dates request (Retry-After).
+        self._blocked_until: dict[int, datetime] = {}
 
     async def check_location(self, location_id: int) -> None:
         async with self._session_factory() as session:
@@ -76,12 +91,20 @@ class MonitoringService:
             if location is None or not location.is_active:
                 return
 
+            self._alert_gate.observe_prior_state(
+                location.id,
+                current_status=location.current_status,
+                consecutive_failed_checks=location.consecutive_failed_checks or 0,
+            )
             checker = self._checkers.get(location)
             result = await checker.check(location)  # type: ignore[attr-defined]
+            self._runtime.cycle_checks += 1
+            if not is_bot_wall(result.reason):
+                self._runtime.cycle_page_ok += 1
 
             current = LocationStatus(location.current_status)
             if (
-                result.reason == "http_429_rate_limited"
+                result.reason in RATE_LIMIT_REASONS
                 and current == LocationStatus.ERROR
             ):
                 if location.previous_status in {
@@ -158,6 +181,20 @@ class MonitoringService:
                             until=until.isoformat(),
                             backoff_seconds=backoff,
                         )
+            elif result.reason == "get_days_rate_limited":
+                # Only this subdomain is throttled: pause just this city.
+                location.last_error = result.reason
+                retry_after = (result.details or {}).get("retry_after_seconds") or 600
+                from datetime import timedelta
+
+                until = now + timedelta(seconds=int(retry_after))
+                self._blocked_until[location.id] = until
+                log.warning(
+                    "location_rate_limit_backoff",
+                    slug=location.slug,
+                    until=until.isoformat(),
+                    retry_after_seconds=int(retry_after),
+                )
             elif decision.new_status == LocationStatus.ERROR:
                 location.last_error = decision.reason
             else:
@@ -191,8 +228,20 @@ class MonitoringService:
                 else:
                     log.info("notify_skipped_cooldown", slug=location.slug)
 
-            if decision.should_alert_admin and self._on_admin_alert is not None:
-                await self._on_admin_alert(location.id, decision.reason)  # type: ignore[operator]
+            alert = self._alert_gate.decide(
+                location.id,
+                should_alert_admin=decision.should_alert_admin,
+                new_status=decision.new_status,
+                consecutive_failed_checks=decision.consecutive_failed_checks,
+            )
+            if alert is not None and self._on_admin_alert is not None:
+                await self._on_admin_alert(  # type: ignore[operator]
+                    kind=alert,
+                    location_id=location.id,
+                    location_name=location.display_name,
+                    reason=decision.reason,
+                    failed_checks=decision.consecutive_failed_checks,
+                )
 
     async def check_all_active(self) -> int:
         now = datetime.now(UTC)
@@ -227,11 +276,14 @@ class MonitoringService:
                     last_checked_at=loc.last_checked_at,
                     last_error=loc.last_error,
                     now=now,
-                    unsubscribed_interval_seconds=idle,
+                    unsubscribed_interval_seconds=int(idle * random.uniform(0.75, 1.3)),
                     rate_limit_backoff_seconds=self._settings.rate_limit_backoff_seconds,
+                    blocked_until=self._blocked_until.get(loc.id),
                 )
             ]
-            due.sort(key=lambda loc: (0 if loc.id in subscribed else 1, loc.id))
+            # Random order within each group so requests don't follow a fixed pattern.
+            random.shuffle(due)
+            due.sort(key=lambda loc: 0 if loc.id in subscribed else 1)
             ids = [loc.id for loc in due]
             log.info(
                 "monitoring_cycle_plan",
@@ -240,6 +292,8 @@ class MonitoringService:
                 subscribed=len(subscribed),
             )
 
+        self._runtime.cycle_page_ok = 0
+        self._runtime.cycle_checks = 0
         delay = self._settings.inter_check_delay_seconds
         for index, location_id in enumerate(ids):
             if index > 0 and delay > 0:
@@ -258,7 +312,7 @@ class MonitoringService:
                             remaining=len(ids) - index,
                         )
                         break
-                await asyncio.sleep(delay)
+                await asyncio.sleep(delay * random.uniform(0.6, 1.8))
             try:
                 await self.check_location(location_id)
             except Exception as exc:

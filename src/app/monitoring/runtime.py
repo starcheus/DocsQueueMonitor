@@ -16,3 +16,8 @@ class MonitoringRuntimeState:
     armed_from_no_slots: dict[str, bool] = field(default_factory=dict)
     # Global Cloudflare throttle: skip all checks until this UTC time.
     rate_limited_until: datetime | None = None
+    # Checks in the current cycle that got a real page (not a bot wall).
+    cycle_page_ok: int = 0
+    cycle_checks: int = 0
+    # Consecutive cycles where every check hit a bot wall.
+    blocked_cycle_streak: int = 0

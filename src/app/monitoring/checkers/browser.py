@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import os
 import re
 from datetime import UTC, datetime
 from typing import Any
@@ -117,6 +118,23 @@ def _normalize_date_labels(raw_dates: Any) -> list[str]:
     return labels
 
 
+GET_DAYS_RATE_LIMITED = "get_days_rate_limited"
+DEFAULT_RETRY_AFTER_SECONDS = 600
+
+
+def _parse_retry_after(value: str | None) -> int:
+    try:
+        seconds = int(str(value).strip())
+    except (TypeError, ValueError):
+        return DEFAULT_RETRY_AFTER_SECONDS
+    return max(60, min(seconds, 3600))
+
+
+# After this many consecutive browser start failures the process exits so
+# systemd (Restart=on-failure) restarts it with a clean Playwright/Xvfb state.
+MAX_CONSECUTIVE_START_FAILURES = 5
+
+
 class BrowserAvailabilityChecker:
     """Fetch queue HTML via Chromium (handles CF challenge with a fresh context)."""
 
@@ -134,6 +152,7 @@ class BrowserAvailabilityChecker:
         self._headless = headless
         self._playwright: Any | None = None
         self._browser: Any | None = None
+        self._start_failures = 0
 
     async def start(self) -> None:
         if not self._enabled:
@@ -207,7 +226,17 @@ class BrowserAvailabilityChecker:
 
         try:
             await self._ensure_browser()
+            self._start_failures = 0
         except Exception as exc:
+            self._start_failures += 1
+            log.error(
+                "browser_start_failed",
+                error=type(exc).__name__,
+                consecutive=self._start_failures,
+            )
+            if self._start_failures >= MAX_CONSECUTIVE_START_FAILURES:
+                log.critical("browser_unrecoverable_exiting", consecutive=self._start_failures)
+                os._exit(1)
             return CheckResult(
                 outcome=CheckOutcome.NETWORK_ERROR,
                 checker_type=CheckerType.BROWSER,
@@ -231,16 +260,21 @@ class BrowserAvailabilityChecker:
             context = await self._new_context()
             context.set_default_timeout(self._timeout_ms)
             page = await context.new_page()
-            cf_post_blocked = {"value": False}
+            cf_post_blocked: dict[str, Any] = {"value": False, "rate_limited": False}
 
             def _on_response(response: Any) -> None:
                 try:
-                    if (
-                        response.request.method == "POST"
-                        and "e-queue" in response.url
-                        and int(response.status) in {403, 503}
-                    ):
+                    if response.request.method != "POST" or "e-queue" not in response.url:
+                        return
+                    code = int(response.status)
+                    if code in {403, 503}:
                         cf_post_blocked["value"] = True
+                    elif code == 429:
+                        # Cloudflare rate limit on the getDays request (per subdomain).
+                        cf_post_blocked["rate_limited"] = True
+                        cf_post_blocked["retry_after"] = _parse_retry_after(
+                            response.headers.get("retry-after"),
+                        )
                 except Exception:
                     return
 
@@ -310,6 +344,8 @@ class BrowserAvailabilityChecker:
                 reason = f"http_{status}:{reason}"
 
             details: dict[str, Any] = {"slug": location.slug}
+            if reason == GET_DAYS_RATE_LIMITED:
+                details["retry_after_seconds"] = cf_post_blocked.get("retry_after")
             if selected is not None:
                 details["selected_service"] = selected
             if available_dates:
@@ -409,7 +445,7 @@ class BrowserAvailabilityChecker:
         self,
         page: Any,
         *,
-        post_blocked: dict[str, bool],
+        post_blocked: dict[str, Any],
     ) -> tuple[CheckOutcome, str, list[str]]:
         """Wait for Alpine getDays result after service selection."""
         wait_ms = min(max(self._timeout_ms, 10000), 45000)
@@ -417,6 +453,10 @@ class BrowserAvailabilityChecker:
         last_state: dict[str, Any] = {}
 
         while datetime.now(UTC).timestamp() < deadline:
+            if post_blocked.get("rate_limited"):
+                # The page's getDays() throws on 429 and leaves loading=true
+                # forever, so waiting would only end in a false timeout.
+                return CheckOutcome.PAGE_UNAVAILABLE, GET_DAYS_RATE_LIMITED, []
             last_state = await page.evaluate(_ALPINE_STATE_JS)
             if not last_state.get("loading"):
                 dates = _normalize_date_labels(last_state.get("dates") or [])

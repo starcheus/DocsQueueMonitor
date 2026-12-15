@@ -73,7 +73,8 @@ def test_unknown_never_becomes_available() -> None:
         result=_result(CheckOutcome.UNKNOWN),
         armed_from_no_slots=True,
     )
-    assert decision.new_status == LocationStatus.UNKNOWN
+    # A single unrecognized page is tolerated: last known status is kept.
+    assert decision.new_status == LocationStatus.NO_SLOTS
     assert decision.should_notify_subscribers is False
 
 
