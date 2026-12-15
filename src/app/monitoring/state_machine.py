@@ -9,6 +9,11 @@ from __future__ import annotations
 from app.domain.entities import CheckResult, TransitionDecision
 from app.domain.enums import CheckOutcome, LocationStatus
 
+# Rate limits are not failures: keep the last known status, do not count them.
+# - http_429_rate_limited: 429 on the page load (whole site throttled)
+# - get_days_rate_limited: 429 on the dates request for one subdomain
+RATE_LIMIT_REASONS = frozenset({"http_429_rate_limited", "get_days_rate_limited"})
+
 _FAILURE_OUTCOMES = {
     CheckOutcome.PAGE_UNAVAILABLE,
     CheckOutcome.STRUCTURE_CHANGED,
@@ -20,6 +25,17 @@ _FAILURE_OUTCOMES = {
     CheckOutcome.TIMEOUT,
     CheckOutcome.NETWORK_ERROR,
 }
+
+# Flaky, usually bot-wall related failures: tolerated a few times in a row
+# without dropping the last known status (and the notify "armed" flag).
+_TRANSIENT_OUTCOMES = {
+    CheckOutcome.TIMEOUT,
+    CheckOutcome.CAPTCHA,
+    CheckOutcome.NETWORK_ERROR,
+    CheckOutcome.PAGE_UNAVAILABLE,
+    CheckOutcome.UNKNOWN,
+}
+TRANSIENT_FAILURE_GRACE = 4
 
 _AVAILABILITY_OUTCOMES = {
     CheckOutcome.POSSIBLY_AVAILABLE,
@@ -49,7 +65,7 @@ class AvailabilityStateMachine:
         The monitoring service owns persistence of that flag (via previous_status
         / consecutive counters); this method is pure.
         """
-        if result.reason == "http_429_rate_limited":
+        if result.reason in RATE_LIMIT_REASONS:
             # Temporary CF throttling: preserve last known status and avoid
             # escalating failures/admin alerts on repeated 429s.
             return TransitionDecision(
@@ -60,6 +76,27 @@ class AvailabilityStateMachine:
                 consecutive_available_checks=consecutive_available_checks,
                 consecutive_failed_checks=consecutive_failed_checks,
                 reason=result.reason,
+            )
+
+        failed = consecutive_failed_checks + 1
+        if (
+            result.outcome in _TRANSIENT_OUTCOMES
+            and failed < TRANSIENT_FAILURE_GRACE
+            and current_status
+            in {
+                LocationStatus.NO_SLOTS,
+                LocationStatus.AVAILABLE,
+                LocationStatus.POSSIBLY_AVAILABLE,
+            }
+        ):
+            return TransitionDecision(
+                new_status=current_status,
+                previous_status=current_status,
+                should_notify_subscribers=False,
+                should_alert_admin=False,
+                consecutive_available_checks=consecutive_available_checks,
+                consecutive_failed_checks=failed,
+                reason=result.reason or result.outcome.value,
             )
 
         if result.outcome in _FAILURE_OUTCOMES:

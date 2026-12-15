@@ -19,11 +19,13 @@ from app.bot.context import AppContext
 from app.bot.handlers.user import router as user_router
 from app.bot.middlewares.db import DbSessionMiddleware
 from app.config import get_settings
+from app.database.repositories import SubscriptionRepository
 from app.database.schema import ensure_runtime_schema
 from app.database.session import create_engine, create_session_factory
 from app.health.server import start_health_server, stop_health_server
 from app.locations.seed import seed_countries_and_locations
 from app.logging import get_logger, setup_logging
+from app.monitoring.alerts import AlertKind
 from app.monitoring.checkers.browser import BrowserAvailabilityChecker
 from app.monitoring.checkers.html import HtmlAvailabilityChecker
 from app.monitoring.checkers.registry import CheckerRegistry
@@ -93,10 +95,35 @@ async def run_bot() -> int:
     async def on_available(location_id: int) -> None:
         await notifications.notify_slots_available(location_id)
 
-    async def on_admin_alert(location_id: int, reason: str | None) -> None:
-        await notifications.alert_admins(
-            text=f"DocsQueueMonitor alert: location_id={location_id} reason={reason or 'n/a'}",
-        )
+    async def on_admin_alert(
+        *,
+        kind: AlertKind,
+        location_id: int,
+        location_name: str,
+        reason: str | None,
+        failed_checks: int,
+    ) -> None:
+        subscribers_line = ""
+        try:
+            async with session_factory() as session:
+                subs = SubscriptionRepository(session)
+                city_count = await subs.count_active_subscribers(location_id)
+                total_count = await subs.count_active_subscribers()
+            subscribers_line = (
+                f"\nПодписчиков: {location_name} — {city_count}, всего — {total_count}"
+            )
+        except Exception as exc:  # alert must still go out
+            log.warning("admin_alert_subscriber_count_failed", error=str(exc))
+        if kind == AlertKind.RECOVERED:
+            text = f"✅ {location_name}: проверки снова работают{subscribers_line}"
+        else:
+            text = (
+                f"⚠️ {location_name}: {failed_checks} сбоев подряд\n"
+                f"Причина: {reason or 'n/a'}"
+                f"{subscribers_line}\n"
+                "Следующее сообщение придёт, когда город восстановится."
+            )
+        await notifications.alert_admins(text=text)
 
     monitoring = MonitoringService(
         session_factory=session_factory,

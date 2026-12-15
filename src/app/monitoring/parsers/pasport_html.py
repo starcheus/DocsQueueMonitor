@@ -81,14 +81,10 @@ def parse_pasport_queue_html(
     )
     if not has_queue_signal:
         challenge_bits = (
-            "just a moment" in lower
-            or "cf-challenge" in lower
-            or "challenge-platform" in lower
+            "just a moment" in lower or "cf-challenge" in lower or "challenge-platform" in lower
         )
         for marker in captcha_markers:
-            if challenge_bits and (
-                marker.lower() in lower or marker.lower() in text.lower()
-            ):
+            if challenge_bits and (marker.lower() in lower or marker.lower() in text.lower()):
                 return CheckOutcome.CAPTCHA, f"captcha_or_challenge:{marker}"
 
     no_slots_markers = config.get("no_slots_markers") or [

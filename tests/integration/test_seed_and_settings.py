@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
 from app.database.models import Country, Location
-from app.locations.seed import seed_countries_and_locations
+from app.locations.seed import MVP_LOCATIONS, seed_countries_and_locations
 
 
 def test_admin_ids_parsing(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -27,24 +27,16 @@ def test_default_language_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
 async def test_seed_idempotent(db_session: AsyncSession) -> None:
     first = await seed_countries_and_locations(db_session)
     await db_session.commit()
-    assert first["locations_created"] == 7
-    assert first["countries_created"] == 5
+    assert first["locations_created"] == 20
+    assert first["countries_created"] == 12
 
     second = await seed_countries_and_locations(db_session)
     await db_session.commit()
     assert second["locations_created"] == 0
 
     locations = (await db_session.scalars(select(Location).order_by(Location.slug))).all()
-    assert [loc.slug for loc in locations] == [
-        "berlin",
-        "bratislava",
-        "gdansk",
-        "krakow",
-        "prague",
-        "valencia",
-        "warsaw",
-    ]
+    assert [loc.slug for loc in locations] == sorted(loc["slug"] for loc in MVP_LOCATIONS)
     assert all(loc.is_active for loc in locations)
 
     country_count = await db_session.scalar(select(func.count()).select_from(Country))
-    assert country_count == 5
+    assert country_count == 12
