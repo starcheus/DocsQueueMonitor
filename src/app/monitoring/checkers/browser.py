@@ -98,7 +98,6 @@ _DEFAULT_SERVICE_PATTERNS = (
 )
 
 
-
 def _normalize_date_labels(raw_dates: Any) -> list[str]:
     """Turn Alpine/select date payloads into short human labels."""
     labels: list[str] = []
@@ -321,8 +320,7 @@ class BrowserAvailabilityChecker:
             final_url = page.url
             with contextlib.suppress(Exception):
                 nav_status = await page.evaluate(
-                    "() => performance.getEntriesByType('navigation')[0]"
-                    "?.responseStatus || null",
+                    "() => performance.getEntriesByType('navigation')[0]?.responseStatus || null",
                 )
                 if nav_status is not None:
                     status = nav_status
@@ -377,9 +375,7 @@ class BrowserAvailabilityChecker:
                 log.warning("browser_connection_lost", error=name, slug=location.slug)
                 with contextlib.suppress(Exception):
                     await self.stop()
-            outcome = (
-                CheckOutcome.TIMEOUT if "Timeout" in name else CheckOutcome.NETWORK_ERROR
-            )
+            outcome = CheckOutcome.TIMEOUT if "Timeout" in name else CheckOutcome.NETWORK_ERROR
             return CheckResult(
                 outcome=outcome,
                 checker_type=CheckerType.BROWSER,

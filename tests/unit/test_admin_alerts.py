@@ -3,13 +3,15 @@ from app.monitoring.alerts import AdminAlertGate, AlertKind
 
 
 def _fail(gate: AdminAlertGate, n: int) -> AlertKind | None:
-    return gate.decide(1, should_alert_admin=True, new_status=LocationStatus.ERROR,
-                       consecutive_failed_checks=n)
+    return gate.decide(
+        1, should_alert_admin=True, new_status=LocationStatus.ERROR, consecutive_failed_checks=n
+    )
 
 
 def _ok(gate: AdminAlertGate) -> AlertKind | None:
-    return gate.decide(1, should_alert_admin=False, new_status=LocationStatus.NO_SLOTS,
-                       consecutive_failed_checks=0)
+    return gate.decide(
+        1, should_alert_admin=False, new_status=LocationStatus.NO_SLOTS, consecutive_failed_checks=0
+    )
 
 
 def test_persistent_failure_alerts_once_then_recovers_once() -> None:
@@ -24,8 +26,15 @@ def test_persistent_failure_alerts_once_then_recovers_once() -> None:
 def test_unknown_in_between_does_not_close_or_reopen_alert() -> None:
     gate = AdminAlertGate()
     assert _fail(gate, 5) == AlertKind.FAILING
-    assert gate.decide(1, should_alert_admin=False, new_status=LocationStatus.UNKNOWN,
-                       consecutive_failed_checks=6) is None
+    assert (
+        gate.decide(
+            1,
+            should_alert_admin=False,
+            new_status=LocationStatus.UNKNOWN,
+            consecutive_failed_checks=6,
+        )
+        is None
+    )
     assert _fail(gate, 7) is None
 
 

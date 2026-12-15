@@ -552,8 +552,7 @@ def _format_status_item(lang: str, location: Location) -> str:
         dates = t(lang, "status.dates_none")
     label = escape(t(lang, status_key))
     status_link = (
-        f'{_status_icon(status)} <a href="{escape(location.queue_url, quote=True)}">'
-        f"{label}</a>"
+        f'{_status_icon(status)} <a href="{escape(location.queue_url, quote=True)}">{label}</a>'
     )
     return t(
         lang,

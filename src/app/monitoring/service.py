@@ -103,10 +103,7 @@ class MonitoringService:
                 self._runtime.cycle_page_ok += 1
 
             current = LocationStatus(location.current_status)
-            if (
-                result.reason in RATE_LIMIT_REASONS
-                and current == LocationStatus.ERROR
-            ):
+            if result.reason in RATE_LIMIT_REASONS and current == LocationStatus.ERROR:
                 if location.previous_status in {
                     LocationStatus.NO_SLOTS.value,
                     LocationStatus.POSSIBLY_AVAILABLE.value,

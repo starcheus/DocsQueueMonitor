@@ -6,16 +6,24 @@ from app.monitoring.service import is_bot_wall
 
 def test_delay_varies_and_stays_in_range() -> None:
     rng = random.Random(1)
-    vals = [compute_cycle_delay(base_seconds=150, jitter_seconds=30, blocked_streak=0,
-                                cycle_failed=False, rng=rng) for _ in range(50)]
+    vals = [
+        compute_cycle_delay(
+            base_seconds=150, jitter_seconds=30, blocked_streak=0, cycle_failed=False, rng=rng
+        )
+        for _ in range(50)
+    ]
     assert len({round(v) for v in vals}) > 10
     assert all(105 <= v <= 240 for v in vals)
 
 
 def test_blocked_backoff_grows_and_caps() -> None:
     rng = random.Random(2)
-    d1 = compute_cycle_delay(base_seconds=150, jitter_seconds=0, blocked_streak=1, cycle_failed=False, rng=rng)
-    d5 = compute_cycle_delay(base_seconds=150, jitter_seconds=0, blocked_streak=5, cycle_failed=False, rng=rng)
+    d1 = compute_cycle_delay(
+        base_seconds=150, jitter_seconds=0, blocked_streak=1, cycle_failed=False, rng=rng
+    )
+    d5 = compute_cycle_delay(
+        base_seconds=150, jitter_seconds=0, blocked_streak=5, cycle_failed=False, rng=rng
+    )
     assert d1 >= 240
     assert d5 <= MAX_BLOCKED_BACKOFF_SECONDS * 1.2 + 1
     assert d5 >= MAX_BLOCKED_BACKOFF_SECONDS * 0.8

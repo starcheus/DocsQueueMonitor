@@ -116,7 +116,10 @@ async def test_count_active_subscribers_skips_blocked_and_inactive(
     for tg in (3001, 3002, 3003):
         users.append(
             await service.ensure_user(
-                telegram_id=tg, username=None, first_name="U", language_code="uk",
+                telegram_id=tg,
+                username=None,
+                first_name="U",
+                language_code="uk",
             ),
         )
     await service.subscribe(user_id=users[0].id, location_slug="prague")

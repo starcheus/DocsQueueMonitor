@@ -110,7 +110,7 @@ async def run_bot() -> int:
                 city_count = await subs.count_active_subscribers(location_id)
                 total_count = await subs.count_active_subscribers()
             subscribers_line = (
-                f"\nПодписчиков: {location_name} — {city_count}, всего — {total_count}"  # noqa: RUF001
+                f"\nПодписчиков: {location_name} — {city_count}, всего — {total_count}"
             )
         except Exception as exc:  # alert must still go out
             log.warning("admin_alert_subscriber_count_failed", error=str(exc))

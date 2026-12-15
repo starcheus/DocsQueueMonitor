@@ -26,7 +26,9 @@ def test_invite_bot_link() -> None:
         invite_bot_link("Docs_Queue_Monitor_bot", 42)
         == "https://t.me/Docs_Queue_Monitor_bot?start=ref_42"
     )
-    assert invite_bot_link("@Docs_Queue_Monitor_bot", 42).startswith("https://t.me/Docs_Queue_Monitor_bot")
+    assert invite_bot_link("@Docs_Queue_Monitor_bot", 42).startswith(
+        "https://t.me/Docs_Queue_Monitor_bot"
+    )
 
 
 def test_telegram_share_url_contains_link_and_text() -> None:

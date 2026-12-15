@@ -72,10 +72,7 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
         "subs.all_removed": "Усі підписки вимкнено.",
         "status.title": "Статус обраних міст:",
         "status.item": (
-            "{city}: {status}\n"
-            "Перевірено: {checked}\n"
-            "Останні місця: {available}\n"
-            "Дати: {dates}"
+            "{city}: {status}\nПеревірено: {checked}\nОстанні місця: {available}\nДати: {dates}"
         ),
         "status.dates_none": "немає даних",
         "status.empty": "Спочатку підпишіться на міста.",
@@ -165,10 +162,7 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
         "subs.all_removed": "Все подписки отключены.",
         "status.title": "Статус выбранных городов:",
         "status.item": (
-            "{city}: {status}\n"
-            "Проверено: {checked}\n"
-            "Последние места: {available}\n"
-            "Даты: {dates}"
+            "{city}: {status}\nПроверено: {checked}\nПоследние места: {available}\nДаты: {dates}"
         ),
         "status.dates_none": "нет данных",
         "status.empty": "Сначала подпишитесь на города.",
@@ -258,10 +252,7 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
         "subs.all_removed": "All subscriptions disabled.",
         "status.title": "Status of your cities:",
         "status.item": (
-            "{city}: {status}\n"
-            "Checked: {checked}\n"
-            "Last available: {available}\n"
-            "Dates: {dates}"
+            "{city}: {status}\nChecked: {checked}\nLast available: {available}\nDates: {dates}"
         ),
         "status.dates_none": "no data",
         "status.empty": "Subscribe to cities first.",

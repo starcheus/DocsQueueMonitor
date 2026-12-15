@@ -40,9 +40,7 @@ class LocationRepository:
 
     async def list_location_ids_with_active_subscribers(self) -> set[int]:
         result = await self._session.execute(
-            select(Subscription.location_id)
-            .where(Subscription.is_active.is_(True))
-            .distinct(),
+            select(Subscription.location_id).where(Subscription.is_active.is_(True)).distinct(),
         )
         return {row[0] for row in result.all()}
 

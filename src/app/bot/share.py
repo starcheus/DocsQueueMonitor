@@ -60,7 +60,7 @@ def parse_source_payload(payload: str | None) -> str | None:
     raw = payload.strip().lower()
     if not raw.startswith(SOURCE_PREFIX):
         return None
-    tag = raw[len(SOURCE_PREFIX):]
+    tag = raw[len(SOURCE_PREFIX) :]
     return tag if _TAG_RE.match(tag) else None
 
 
