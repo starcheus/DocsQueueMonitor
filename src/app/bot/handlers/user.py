@@ -23,7 +23,7 @@ from app.bot.keyboards import (
     share_keyboard,
     subscriptions_keyboard,
 )
-from app.bot.share import invite_bot_link, parse_invite_payload, telegram_share_url
+from app.bot.share import invite_bot_link, resolve_start_source, telegram_share_url
 from app.bot.texts import resolve_language, t
 from app.bot.timefmt import format_user_datetime
 from app.database.models import Country, Location
@@ -64,10 +64,7 @@ async def cmd_start(
     assert message.from_user is not None
     service = SubscriptionService(session)
     lang = resolve_language(message.from_user.language_code)
-    referrer_id = parse_invite_payload(command.args)
-    source = "telegram"
-    if referrer_id is not None and referrer_id != message.from_user.id:
-        source = f"ref:{referrer_id}"
+    source = resolve_start_source(command.args, self_telegram_id=message.from_user.id)
     user = await service.ensure_user(
         telegram_id=message.from_user.id,
         username=message.from_user.username,
